@@ -94,3 +94,6 @@ capture réseau prouvant payload lisible en clair et illisible en TLS,
 cas d'erreur (certificats manquants, IP sans SAN, Mosquitto externe sur
 le port). Pas testé : ton ESP32 physique avec ton `ca.crt`, ton
 interface Wi-Fi réelle dans Wireshark, le pare-feu de ton Windows.
+
+<img width="465" height="219" alt="image" src="https://github.com/user-attachments/assets/31c34105-c25c-4b24-8d61-a50d110e72fb" />
+
