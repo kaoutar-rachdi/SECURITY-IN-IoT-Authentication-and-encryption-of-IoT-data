@@ -1,0 +1,10 @@
+{
+  "broker_ip": "192.168.137.1",
+  "capture_interface": "Wi-Fi",
+  "cert_dir": "C:/Users/samou/mosquitto_projects/esp32_mqtt_tls/mosquitto-data",
+  "http_port": 8001,
+  "mode": "clair",
+  "mosquitto_exe": "",
+  "topic": "iot/gateway01/telemetry",
+  "wireshark_exe": "C:\\Program Files\\Wireshark\\Wireshark.exe"
+}

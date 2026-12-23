@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Panneau IoT — ESP32 · MQTT clair vs TLS</title>
+<style>
+  :root {
+    --bg: #f1f5f9; --panel: #ffffff; --panel2: #f8fafc; --line: #cbd5e1;
+    --txt: #0f172a; --mut: #64748b;
+    --ok: #16a34a; --bad: #dc2626; --warn: #d97706; --blue: #0284c7;
+    --clair: #ea580c; --tls: #16a34a;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--txt);
+    padding: 12px 16px; display: flex; flex-direction: column; gap: 10px;
+    overflow-x: hidden; overflow-y: auto; min-height: 100%;
+  }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px 16px; min-width: 0; }
+  h2 { font-size: 13px; letter-spacing: .6px; text-transform: uppercase; color: var(--mut); font-weight: 600; margin-bottom: 6px; }
+
+  /* ---------- en-tete ---------- */
+  header { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; justify-content: space-between; }
+  header h1 { font-size: 24px; line-height: 1.15; }
+  header .sub { color: var(--mut); font-size: 13px; }
+  .ipbox { font-size: 15px; color: var(--mut); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .ipbox b { color: var(--txt); font-size: 20px; letter-spacing: .5px; }
+  .ipbox input { font: inherit; font-size: 18px; width: 11em; background: #ffffff; color: var(--txt);
+                 border: 1px solid var(--blue); border-radius: 8px; padding: 3px 8px; }
+  .mini { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 3px 10px; font-size: 13px; }
+  .mini:hover:not(:disabled) { border-color: var(--blue); }
+  .modesel { display: flex; gap: 8px; }
+  .modebtn { border: 2px solid var(--line); background: var(--panel2); border-radius: 12px; padding: 8px 18px;
+             font-size: 17px; font-weight: 700; text-align: center; line-height: 1.2; }
+  .modebtn small { display: block; font-size: 12px; font-weight: 500; color: var(--mut); }
+  .modebtn.clair.active { border-color: var(--clair); background: #ffedd5; color: var(--clair); }
+  .modebtn.tls.active   { border-color: var(--tls);   background: #dcfce7; color: var(--tls); }
+  .modebtn:hover:not(:disabled):not(.active) { border-color: var(--blue); }
+
+  /* ---------- bandeau de mode ---------- */
+  #banner { border-radius: 12px; padding: 8px 18px; font-size: 20px; font-weight: 700; text-align: center; border: 2px solid; }
+  #banner small { display: block; font-size: 14px; font-weight: 500; opacity: .85; }
+  #banner.clair { background: #ffedd5; border-color: var(--clair); color: var(--clair); }
+  #banner.tls   { background: #dcfce7; border-color: var(--tls);   color: var(--tls); }
+
+  /* ---------- services ---------- */
+  .services { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+  .tile { background: var(--panel2); border: 1px solid var(--line); border-radius: 14px; padding: 10px 14px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .tile.current { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue) inset; }
+  .tile .head { display: flex; align-items: center; gap: 9px; font-weight: 700; font-size: 17px; }
+  .dot { width: 14px; height: 14px; border-radius: 50%; background: #5b6b82; flex: none; }
+  .dot.on { background: var(--ok); box-shadow: 0 0 10px var(--ok); }
+  .dot.off { background: var(--bad); box-shadow: 0 0 10px var(--bad); }
+  .dot.ext { background: var(--warn); box-shadow: 0 0 10px var(--warn); }
+  .tile .state { font-size: 15px; font-weight: 600; }
+  .tile .detail { font-size: 12.5px; color: var(--mut); min-height: 2.6em; overflow: hidden; }
+  .tile .btns { display: flex; gap: 6px; margin-top: auto; align-items: center; flex-wrap: wrap; }
+  .tile .btns .mini { font-size: 14px; padding: 4px 14px; }
+  .tile .btns .start { border-color: #16a34a; } .tile .btns .stop { border-color: #dc2626; }
+  .tile .fixed { font-size: 12px; color: var(--mut); }
+
+  /* ---------- resultats ---------- */
+  .main { display: grid; grid-template-columns: minmax(280px, .9fr) minmax(0, 1.7fr) minmax(250px, .8fr); gap: 10px; flex: 1 1 340px; min-height: 270px; }
+  .values { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+  .card { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; background: linear-gradient(160deg, #ffffff, #f1f5f9); border: 1px solid var(--line); border-radius: 16px; padding: 6px 20px; }
+  .card .label { color: var(--mut); font-size: 14px; letter-spacing: .5px; text-transform: uppercase; }
+  .card .value { font-weight: 800; line-height: 1.02; font-size: clamp(54px, 11vh, 130px); white-space: nowrap; }
+  .card .unit { font-size: .38em; color: var(--mut); font-weight: 600; }
+  .card.temp .value { color: var(--warn); } .card.hum .value { color: var(--blue); }
+  .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .meta .box { background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: 7px 12px; }
+  .meta .k { color: var(--mut); font-size: 11.5px; text-transform: uppercase; letter-spacing: .4px; }
+  .meta .v { font-size: 20px; font-weight: 700; }
+  .chartbox { display: flex; flex-direction: column; min-height: 0; }
+  .legend { font-size: 13px; color: var(--mut); margin-bottom: 4px; }
+  .legend .t { color: var(--warn); } .legend .h { color: var(--blue); }
+  .canvaswrap { position: relative; flex: 1; min-height: 0; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .waiting { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--mut); font-size: 17px; text-align: center; padding: 20px; }
+
+  .wire { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+  .wire label { font-size: 12.5px; color: var(--mut); }
+  .wire input { width: 100%; font: inherit; font-size: 15px; background: #ffffff; color: var(--txt); border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; }
+  .wire input:focus { outline: none; border-color: var(--blue); }
+  .wbtn { border: 2px solid; border-radius: 12px; padding: 9px 10px; font-size: 16px; font-weight: 700; text-align: left; line-height: 1.25; background: var(--panel2); }
+  .wbtn small { display: block; font-weight: 500; font-size: 12.5px; color: var(--mut); }
+  .wbtn.clair { border-color: var(--clair); } .wbtn.tls { border-color: var(--tls); }
+  .wbtn:hover:not(:disabled) { background: #e2e8f0; }
+  .note { font-size: 12.5px; color: var(--mut); line-height: 1.35; }
+  .note.warn { color: var(--warn); }
+
+  /* ---------- journaux ---------- */
+  .logs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; flex: 1 1 190px; min-height: 120px; max-height: 26vh; }
+  .logs .panel { display: flex; flex-direction: column; min-height: 0; padding: 8px 12px; }
+  pre.log { flex: 1; min-height: 0; overflow: auto; font: 12px/1.35 Consolas, "Cascadia Mono", monospace; color: #334155; background: #f1f5f9; border-radius: 8px; padding: 6px 8px; white-space: pre-wrap; word-break: break-all; }
+
+  /* ---------- pied ---------- */
+  footer { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-height: 34px; }
+  #hints { flex: 1; display: flex; gap: 8px; flex-wrap: wrap; min-width: 0; }
+  .hint { font-size: 14px; border-radius: 8px; padding: 4px 10px; border: 1px solid; }
+  .hint.info { border-color: var(--line); color: var(--mut); }
+  .hint.warn { border-color: var(--warn); color: var(--warn); }
+  .hint.bad { border-color: var(--bad); color: #ff9c9c; background: #2a1215; }
+  #msg { font-size: 14px; padding: 4px 10px; border-radius: 8px; display: none; max-width: 100%; }
+  #msg.ok { display: block; background: #0f3320; color: var(--ok); border: 1px solid #1d6b3c; }
+  #msg.err { display: block; background: #2a1215; color: #ff9c9c; border: 1px solid #7a2a2a; }
+  .tools { display: flex; gap: 6px; }
+
+  @media (max-width: 1250px) {
+    .services { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .main { grid-template-columns: 1fr 1fr; }
+    .chartbox { grid-column: 1 / -1; order: 3; min-height: 260px; }
+    .logs { grid-template-columns: repeat(2, minmax(0, 1fr)); max-height: none; min-height: 340px; }
+  }
+  @media (max-width: 760px) {
+    .main { grid-template-columns: 1fr; }
+    .logs { grid-template-columns: 1fr; }
+    .services { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<header class="panel">
+  <div>
+    <h1>Panneau IoT — ESP32 · MQTT clair vs TLS</h1>
+    <div class="sub">DHT11 → ESP32 → WiFi → Mosquitto → Backend Python → SQLite → ce panneau</div>
+  </div>
+  <div class="ipbox">
+    <span>IP du laptop (broker) :</span>
+    <b id="ip">…</b>
+    <input id="ip-input" style="display:none" maxlength="15" spellcheck="false">
+    <button class="mini" id="ip-edit">modifier</button>
+    <button class="mini" id="ip-fix" style="display:none"></button>
+  </div>
+  <div class="modesel">
+    <button class="modebtn clair" data-mode="clair">Clair<small>port 1883</small></button>
+    <button class="modebtn tls" data-mode="tls">Sécurisé TLS<small>port 8883</small></button>
+  </div>
+</header>
+
+<div id="banner" class="clair">…</div>
+
+<section class="services">
+  <div class="tile" id="t-esp32">
+    <div class="head"><span class="dot"></span>ESP32 + DHT11</div>
+    <div class="state">…</div><div class="detail"></div>
+    <div class="btns"><span class="fixed">matériel : pas de bouton</span></div>
+  </div>
+  <div class="tile" id="t-mosq_clair">
+    <div class="head"><span class="dot"></span>Mosquitto clair · 1883</div>
+    <div class="state">…</div><div class="detail"></div>
+    <div class="btns">
+      <button class="mini start" data-svc="mosq_clair" data-act="start">Démarrer</button>
+      <button class="mini stop" data-svc="mosq_clair" data-act="stop">Arrêter</button>
+    </div>
+  </div>
+  <div class="tile" id="t-mosq_tls">
+    <div class="head"><span class="dot"></span>Mosquitto TLS · 8883</div>
+    <div class="state">…</div><div class="detail"></div>
+    <div class="btns">
+      <button class="mini start" data-svc="mosq_tls" data-act="start">Démarrer</button>
+      <button class="mini stop" data-svc="mosq_tls" data-act="stop">Arrêter</button>
+      <button class="mini" id="copy-ca" title="Copie le certificat public ca.crt pour le coller dans le sketch ESP32">Copier ca.crt</button>
+    </div>
+  </div>
+  <div class="tile" id="t-backend">
+    <div class="head"><span class="dot"></span>Backend · SQLite</div>
+    <div class="state">…</div><div class="detail"></div>
+    <div class="btns"><span class="fixed">toujours actif (sert ce panneau)</span></div>
+  </div>
+</section>
+
+<section class="main">
+  <div class="values">
+    <div class="card temp"><div class="label">Température</div>
+      <div class="value"><span id="temp">--</span> <span class="unit">°C</span></div></div>
+    <div class="card hum"><div class="label">Humidité</div>
+      <div class="value"><span id="hum">--</span> <span class="unit">%</span></div></div>
+    <div class="meta">
+      <div class="box"><div class="k">Dernière mesure</div><div class="v" id="last">—</div></div>
+      <div class="box"><div class="k">Mesures reçues</div><div class="v" id="count">0</div></div>
+    </div>
+  </div>
+
+  <div class="panel chartbox">
+    <h2>Graphe en direct</h2>
+    <p class="legend"><span class="t">— Température (°C)</span> &nbsp;&nbsp; <span class="h">— Humidité (%)</span></p>
+    <div class="canvaswrap">
+      <canvas id="chart"></canvas>
+      <div class="waiting" id="waiting">En attente de la première mesure de l'ESP32…</div>
+    </div>
+  </div>
+
+  <div class="panel wire">
+    <h2>Wireshark</h2>
+    <div>
+      <label for="ifname">Interface de capture (la carte WiFi du laptop)</label>
+      <input id="ifname" list="iflist" spellcheck="false" placeholder="Wi-Fi">
+      <datalist id="iflist"></datalist>
+    </div>
+    <div class="note" id="ifnote">Choisis la carte WiFi : c'est elle que traverse le trafic ESP32 → laptop. « Loopback » ne montre que le backend local.</div>
+    <button class="wbtn clair" id="ws-clair">Wireshark — mode clair<small>capture directe · filtre : mqtt</small></button>
+    <button class="wbtn tls" id="ws-tls">Wireshark — mode sécurisé<small>capture directe · filtre : tcp.port == 8883</small></button>
+    <button class="mini" id="if-refresh" style="align-self:flex-start">Actualiser les interfaces</button>
+    <div class="note warn" id="ws-missing" style="display:none">Wireshark introuvable : corrige « wireshark_exe » dans config.json.</div>
+  </div>
+</section>
+
+<section class="logs">
+  <div class="panel"><h2>Journal · Mosquitto clair</h2><pre class="log" id="log-mosq_clair"></pre></div>
+  <div class="panel"><h2>Journal · Mosquitto TLS</h2><pre class="log" id="log-mosq_tls"></pre></div>
+  <div class="panel"><h2>Journal · Backend</h2><pre class="log" id="log-backend"></pre></div>
+  <div class="panel"><h2>Dernières mesures reçues</h2><pre class="log" id="log-mesures"></pre></div>
+</section>
+
+<footer>
+  <div id="hints"></div>
+  <div id="msg"></div>
+  <div class="tools">
+    <button class="mini" id="reset-db">Vider la base</button>
+    <button class="mini" id="stop-all">Tout désactiver</button>
+    <button class="mini" id="quit">Tout arrêter et quitter</button>
+  </div>
+</footer>
+
+<script>
+const $ = id => document.getElementById(id);
+const fmtTime = ts => new Date(ts * 1000).toLocaleTimeString("fr-FR");
+let busy = false, lastState = null, editingIp = false, ifacesLoaded = false;
+
+/* ---------- appels API ---------- */
+async function post(path, body) {
+  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-IoT-Panel": "1" }, body: JSON.stringify(body || {}) });
+  return r.json();
+}
+let msgTimer = null;
+function toast(res) {
+  const m = $("msg");
+  m.className = res.ok ? "ok" : "err";
+  m.textContent = res.msg || (res.ok ? "OK" : "Erreur");
+  clearTimeout(msgTimer);
+  msgTimer = setTimeout(() => { m.className = ""; }, res.ok ? 7000 : 15000);
+}
+async function act(fn) {
+  if (busy) return;
+  busy = true; document.body.style.cursor = "progress";
+  toast({ ok: true, msg: "En cours…" });
+  try { toast(await fn()); } catch (e) { toast({ ok: false, msg: "Backend injoignable." }); }
+  busy = false; document.body.style.cursor = "";
+  await refresh();
+}
+const age = s => s < 90 ? Math.round(s) + " s" : Math.round(s / 60) + " min";
+
+/* ---------- rendu ---------- */
+function setTile(key, dot, state, detail, current) {
+  const t = $("t-" + key);
+  t.querySelector(".dot").className = "dot " + dot;
+  t.querySelector(".state").textContent = state;
+  t.querySelector(".detail").textContent = detail;
+  t.classList.toggle("current", !!current);
+}
+function setSvcButtons(key, s) {
+  const t = $("t-" + key);
+  t.querySelector(".start").disabled = busy || s.up;
+  t.querySelector(".stop").disabled = busy || !s.owned;
+}
+
+function render(st) {
+  lastState = st;
+  const tls = st.mode === "tls";
+
+  /* IP */
+  if (!editingIp) $("ip").textContent = st.broker_ip;
+  const fix = $("ip-fix");
+  if (!st.ip_ok && st.primary_ip) { fix.style.display = ""; fix.textContent = "utiliser " + st.primary_ip; fix.dataset.ip = st.primary_ip; }
+  else fix.style.display = "none";
+
+  /* modes */
+  document.querySelectorAll(".modebtn").forEach(b => {
+    b.classList.toggle("active", b.dataset.mode === st.mode);
+    b.disabled = busy;
+  });
+  const ban = $("banner");
+  ban.className = tls ? "tls" : "clair";
+  ban.innerHTML = tls
+    ? "MODE SÉCURISÉ — TLS, port 8883 <small>messages chiffrés : Wireshark ne montre que du TLS, plus de payload lisible</small>"
+    : "MODE CLAIR — port 1883, aucun chiffrement <small>messages lisibles par n'importe qui sur le réseau : filtre Wireshark « mqtt »</small>";
+
+  /* ESP32 */
+  const esp = st.esp32;
+  if (esp.age_s === null) setTile("esp32", "off", "aucune mesure reçue", "En attente de la première publication de l'ESP32.");
+  else if (esp.up) setTile("esp32", "on", "mesure fraîche", "Dernière mesure il y a " + age(esp.age_s) + (st.latest ? " · reçue en mode " + (st.latest.mode === "tls" ? "TLS" : "clair") : ""));
+  else setTile("esp32", "off", "silencieux depuis " + age(esp.age_s), "Pas de mesure depuis plus de 15 s : voir le diagnostic en bas.");
+
+  /* Mosquitto */
+  for (const key of ["mosq_clair", "mosq_tls"]) {
+    const s = st[key], isTls = key === "mosq_tls";
+    let dot = s.up ? (s.external ? "ext" : "on") : "off";
+    let state = s.up ? (s.external ? "actif (lancé hors panneau)" : "actif") : "arrêté";
+    let detail = "";
+    if (s.up) {
+      detail = s.client ? "Client MQTT : " + s.client.id + " (" + s.client.ip + ") il y a " + age(s.client.age_s)
+        : s.conn ? "Connexion de " + s.conn.ip + " il y a " + age(s.conn.age_s) + ", sans client MQTT accepté"
+        : "En écoute, aucun client distant pour l'instant.";
+    } else detail = "Clique sur Démarrer, ou choisis le mode correspondant.";
+    if (isTls) {
+      const c = st.tls_cert;
+      let cert = "";
+      if (!c.ca_present || !c.cert_present || !c.key_present) cert = "Certificats manquants (ca.crt, server.crt, server.key). ";
+      else if (c.checked) cert = c.expired ? "Certificat EXPIRÉ. "
+        : c.ip_ok === false ? "Certificat sans l'IP " + st.broker_ip + " (SAN). "
+        : "Certificat OK (IP " + st.broker_ip + ", expire " + c.not_after + "). ";
+      detail = cert + detail;
+    }
+    setTile(key, dot, state, detail, st.mode === (isTls ? "tls" : "clair"));
+    setSvcButtons(key, s);
+  }
+  $("copy-ca").disabled = !st.tls_cert.ca_present;
+
+  /* Backend */
+  const b = st.backend;
+  const link = b.mqtt_error ? "MQTT : " + b.mqtt_error : b.mqtt_connected ? "abonné au broker (" + (b.mqtt_mode === "tls" ? "TLS 8883" : "clair 1883") + ")" : "en attente du broker " + (b.mqtt_mode === "tls" ? "TLS" : "clair");
+  setTile("backend", "on", "actif · SQLite OK", link + " · " + st.count + " mesures en base", false);
+  if (!b.mqtt_connected) $("t-backend").querySelector(".dot").className = "dot ext";
+
+  /* valeurs */
+  $("count").textContent = st.count;
+  if (st.latest) {
+    $("temp").textContent = st.latest.temperature.toFixed(1);
+    $("hum").textContent = st.latest.humidity.toFixed(1);
+    $("last").textContent = fmtTime(st.latest.ts);
+  }
+
+  /* Wireshark */
+  $("ws-missing").style.display = st.wireshark.found ? "none" : "";
+  $("ws-clair").disabled = busy || !st.wireshark.found;
+  $("ws-tls").disabled = busy || !st.wireshark.found;
+  const ifi = $("ifname");
+  if (document.activeElement !== ifi && !ifi.value) ifi.value = st.wireshark.interface || "";
+  checkLoopback();
+
+  /* diagnostic */
+  const h = $("hints"); h.innerHTML = "";
+  for (const [lvl, txt] of st.hints) { const d = document.createElement("div"); d.className = "hint " + lvl; d.textContent = txt; h.appendChild(d); }
+  if (!st.hints.length) { const d = document.createElement("div"); d.className = "hint info"; d.textContent = "Tout est cohérent : " + (esp.up ? "les mesures arrivent." : "en attente de l'ESP32."); h.appendChild(d); }
+
+  /* journaux */
+  for (const k of ["mosq_clair", "mosq_tls", "backend", "mesures"]) setLog(k, st.logs[k]);
+}
+
+function setLog(key, lines) {
+  const el = $("log-" + key);
+  const text = lines.length ? lines.join("\n") : "(vide)";
+  if (el.textContent === text) return;
+  const stick = el.scrollTop + el.clientHeight >= el.scrollHeight - 25;
+  el.textContent = text;
+  if (stick) el.scrollTop = el.scrollHeight;
+}
+
+function checkLoopback() {
+  const v = $("ifname").value.toLowerCase();
+  const n = $("ifnote");
+  if (v.includes("loop")) { n.textContent = "Attention : le loopback ne voit que le backend local, pas l'ESP32. Choisis la carte WiFi."; n.className = "note warn"; }
+  else { n.textContent = "Choisis la carte WiFi : c'est elle que traverse le trafic ESP32 → laptop. « Loopback » ne montre que le backend local."; n.className = "note"; }
+}
+
+/* ---------- graphe (canvas, sans librairie) ---------- */
+let history = [];
+function drawChart() {
+  const c = $("chart"), r = c.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  const W = Math.max(100, r.width), H = Math.max(80, r.height);
+  if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
+  const ctx = c.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  const data = history;
+  $("waiting").style.display = data.length < 2 ? "flex" : "none";
+  if (data.length < 2) return;
+  const padL = 48, padR = 48, padT = 10, padB = 26;
+  const temps = data.map(d => d.temperature), hums = data.map(d => d.humidity);
+  let tMin = Math.floor(Math.min(...temps) - 1), tMax = Math.ceil(Math.max(...temps) + 1);
+  let hMin = Math.max(0, Math.floor(Math.min(...hums) - 5)), hMax = Math.min(100, Math.ceil(Math.max(...hums) + 5));
+  if (tMax <= tMin) tMax = tMin + 1; if (hMax <= hMin) hMax = hMin + 1;
+  const x = i => padL + (W - padL - padR) * i / (data.length - 1);
+  const yT = v => padT + (H - padT - padB) * (1 - (v - tMin) / (tMax - tMin));
+  const yH = v => padT + (H - padT - padB) * (1 - (v - hMin) / (hMax - hMin));
+  ctx.strokeStyle = "#22345a"; ctx.lineWidth = 1; ctx.fillStyle = "#8fa3bf"; ctx.font = "13px Segoe UI, sans-serif";
+  for (let g = 0; g <= 4; g++) {
+    const y = padT + (H - padT - padB) * g / 4;
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+    ctx.fillText((tMax - (tMax - tMin) * g / 4).toFixed(0) + "°", 8, y + 4);
+    ctx.fillText((hMax - (hMax - hMin) * g / 4).toFixed(0) + "%", W - padR + 8, y + 4);
+  }
+  ctx.fillText(fmtTime(data[0].ts), padL, H - 6);
+  const last = fmtTime(data[data.length - 1].ts);
+  ctx.fillText(last, W - padR - ctx.measureText(last).width, H - 6);
+  function line(values, yFn, color) {
+    ctx.strokeStyle = color; ctx.lineWidth = 2.5; ctx.lineJoin = "round"; ctx.beginPath();
+    values.forEach((v, i) => i ? ctx.lineTo(x(i), yFn(v)) : ctx.moveTo(x(i), yFn(v)));
+    ctx.stroke(); ctx.fillStyle = color; ctx.beginPath();
+    ctx.arc(x(values.length - 1), yFn(values[values.length - 1]), 4.5, 0, 7); ctx.fill();
+  }
+  line(temps, yT, "#ffb454"); line(hums, yH, "#4cc3ff");
+}
+function fitCards() {
+  document.querySelectorAll(".card").forEach(card => {
+    const v = card.querySelector(".value");
+    const h = card.clientHeight, w = card.clientWidth;
+    const fs = Math.max(34, Math.min(140, (h - 40) * 0.8, (w - 40) / 4.3));
+    v.style.fontSize = fs + "px";
+  });
+}
+function relayout() { fitCards(); drawChart(); }
+if (window.ResizeObserver) { const ro = new ResizeObserver(relayout); ro.observe($("chart").parentElement); ro.observe(document.querySelector(".values")); }
+window.addEventListener("resize", relayout);
+
+/* ---------- boucle de rafraichissement ---------- */
+async function refresh() {
+  try {
+    const [st, hi] = await Promise.all([fetch("/api/state").then(r => r.json()), fetch("/api/history?limit=120").then(r => r.json())]);
+    history = hi; render(st); drawChart(); fitCards();
+  } catch (e) {
+    $("banner").className = "clair"; $("banner").textContent = "Backend injoignable — relance Lancer-IoT.bat";
+  }
+}
+(async function loop() { await refresh(); setTimeout(loop, 2000); })();
+
+/* ---------- interfaces Wireshark ---------- */
+async function loadIfaces() {
+  try {
+    const r = await fetch("/api/interfaces").then(r => r.json());
+    const dl = $("iflist"); dl.innerHTML = "";
+    let wifi = null;
+    for (const i of r.interfaces) {
+      const o = document.createElement("option");
+      o.value = i.name; o.label = i.device + (i.loopback ? "  (loopback)" : ""); dl.appendChild(o);
+      if (!wifi && !i.loopback && /wi-?fi|wlan|wireless|sans fil/i.test(i.name)) wifi = i.name;
+    }
+    if (!$("ifname").value || $("ifname").value === r.current) $("ifname").value = (r.interfaces.some(i => i.name === r.current) ? r.current : (wifi || r.current || ""));
+    ifacesLoaded = true; checkLoopback();
+    toast({ ok: true, msg: r.interfaces.length ? r.interfaces.length + " interfaces trouvées." : "Aucune interface listée (Wireshark/Npcap installés ?). Tu peux taper le nom à la main." });
+  } catch (e) { toast({ ok: false, msg: "Liste des interfaces indisponible." }); }
+}
+$("if-refresh").onclick = loadIfaces;
+$("ifname").oninput = checkLoopback;
+loadIfaces();
+
+/* ---------- actions ---------- */
+document.querySelectorAll("[data-svc]").forEach(b => b.onclick = () => act(() => post("/api/service", { service: b.dataset.svc, action: b.dataset.act })));
+document.querySelectorAll(".modebtn").forEach(b => b.onclick = () => { if (lastState && lastState.mode === b.dataset.mode) return; act(() => post("/api/mode", { mode: b.dataset.mode })); });
+$("ws-clair").onclick = () => act(() => post("/api/wireshark", { mode: "clair", interface: $("ifname").value }));
+$("ws-tls").onclick = () => act(() => post("/api/wireshark", { mode: "tls", interface: $("ifname").value }));
+$("stop-all").onclick = () => { if (confirm("Désactiver tous les services Mosquitto ? Le panneau reste actif.")) act(() => post("/api/stop-all")); };
+$("reset-db").onclick = () => { if (confirm("Vider toutes les mesures de la base ?")) act(() => post("/api/reset-db")); };
+$("quit").onclick = () => {
+  if (!confirm("Arrêter Mosquitto (clair et TLS) et le backend ?")) return;
+  post("/api/shutdown").then(toast).catch(() => {});
+  setTimeout(() => { $("banner").className = "clair"; $("banner").textContent = "Tout est arrêté. Tu peux fermer cet onglet."; }, 800);
+};
+$("copy-ca").onclick = async () => {
+  try {
+    const pem = await fetch("/api/ca").then(r => { if (!r.ok) throw 0; return r.text(); });
+    await navigator.clipboard.writeText(pem);
+    toast({ ok: true, msg: "ca.crt copié : colle-le dans le sketch, entre R\"EOF( et )EOF\"." });
+  } catch (e) { toast({ ok: false, msg: "Copie impossible : ouvre ca.crt dans le Bloc-notes et copie-le à la main." }); }
+};
+
+/* ---------- IP du broker ---------- */
+const ipEdit = $("ip-edit"), ipInput = $("ip-input");
+ipEdit.onclick = () => {
+  if (!editingIp) { editingIp = true; ipInput.value = $("ip").textContent; $("ip").style.display = "none"; ipInput.style.display = ""; ipInput.focus(); ipEdit.textContent = "enregistrer"; }
+  else {
+    const v = ipInput.value.trim(); editingIp = false;
+    $("ip").style.display = ""; ipInput.style.display = "none"; ipEdit.textContent = "modifier";
+    act(() => post("/api/config", { broker_ip: v }));
+  }
+};
+ipInput.onkeydown = e => { if (e.key === "Enter") ipEdit.click(); if (e.key === "Escape") { editingIp = false; $("ip").style.display = ""; ipInput.style.display = "none"; ipEdit.textContent = "modifier"; } };
+$("ip-fix").onclick = () => act(() => post("/api/config", { broker_ip: $("ip-fix").dataset.ip }));
+</script>
+</body>
+</html>
