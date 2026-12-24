@@ -93,9 +93,15 @@ CA, port clair fermé en mode TLS, lancement Wireshark préfiltré
 capture réseau prouvant payload lisible en clair et illisible en TLS,
 cas d'erreur (certificats manquants, IP sans SAN, Mosquitto externe sur
 le port). 
+<br>
+Montage: 
 
+<br>
 <img width="260" height="195" alt="image" src="https://github.com/user-attachments/assets/2bfc3d4d-e333-43fa-98ea-792f4a5ef2aa" />
 
+ <br>
+Interface 
 
+<br>
 <img width="465" height="219" alt="image" src="https://github.com/user-attachments/assets/31c34105-c25c-4b24-8d61-a50d110e72fb" />
 
